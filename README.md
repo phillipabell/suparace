@@ -602,6 +602,12 @@ user A's wallet, as user A on user B's wallet; expect allow/deny per row. Same i
 authorization tests against an IAM policy. Also check that the RPC is not callable at all by `anon` (EXECUTE is
 revoked from anon in `sql/001_schema.sql`; the RLS matrix above confirms anon is denied).
 
+**Invariants as checked promises.** Each scenario already has a database invariant (balance never below zero,
+stock never oversold, each job claimed once). Write those as explicit contracts on the harness and the RPCs, so the
+same statement drives the race check, the docs and any future proof. Prior art to look at before building: CrossHair
+(solver-checked Python contracts), Nagini, Dafny/TLA+ models of the lock-ordering fix. Prompted by Anthropic's Rattle
+(Dec 2026, verified Rust-like language, x86-64 Linux only, so not adopted).
+
 ## Roadmap
 
 1. npm package with a `npx suparace init|run` CLI (built, publish pending), then a thin GitHub Action over the CLI
