@@ -44,7 +44,12 @@ export function claimRace(t: Target, method: string): Race {
       const distinct = new Set(o.successes).size;
       return { op: 'claim', method, distinct, violations: o.successes.length - distinct, left_unclaimed: ctx.left };
     },
-    invariants: (ctx, o) => ({ claimed_once: new Set(o.successes).size === o.successes.length, none_left: ctx.left === 0 }),
+    invariants: [
+      { name: 'claimed_once', kind: 'agreement', promise: 'No job is handed to more than one worker.',
+        check: (_ctx, o) => new Set(o.successes).size === o.successes.length },
+      { name: 'none_left', kind: 'state', promise: 'When the workers are done, no job is left pending.',
+        check: (ctx) => ctx.left === 0 },
+    ],
   });
 }
 
@@ -65,8 +70,16 @@ export function spendRace(t: Target, method: string): Race {
       return { op: 'spend', method, overspend: ok - ctx.start, final_balance: final, lost_updates: final - (ctx.start - ok),
                violations: Math.max(0, ok - ctx.start) };
     },
-    invariants: (ctx, o) => ({ approved_le_start: o.successes.length <= ctx.start, balance_ge_0: ctx.final! >= 0,
-      conserved: ctx.final === ctx.start - o.successes.length, drained: ctx.final === 0 }),
+    invariants: [
+      { name: 'approved_le_start', kind: 'agreement', promise: 'Workers are never told yes more times than the wallet held credits.',
+        check: (ctx, o) => o.successes.length <= ctx.start },
+      { name: 'balance_ge_0', kind: 'state', sql: 'balance >= 0', promise: 'The wallet never ends below zero.',
+        check: (ctx) => ctx.final! >= 0 },
+      { name: 'conserved', kind: 'agreement', promise: 'The final balance equals the start minus every spend a worker was told succeeded.',
+        check: (ctx, o) => ctx.final === ctx.start - o.successes.length },
+      { name: 'drained', kind: 'state', promise: 'When there are more spenders than credits, every credit is spent.',
+        check: (ctx) => ctx.final === 0 },
+    ],
   });
 }
 
@@ -93,8 +106,16 @@ export function spendLedgerRace(t: Target): Race {
     },
     response: (ctx, o) => ({ all_2xx: ctx.obs.statuses.every((s) => s >= 200 && s <= 299),
       no_negative_balance_returned: o.successes.every((b) => b >= 0) }),
-    invariants: (ctx, o) => ({ approved_le_start: ctx.sum! <= ctx.start, balance_ge_0: ctx.final! >= 0,
-      ledger_eq_approved: ctx.rows === o.successes.length, conserved: ctx.final === ctx.start - ctx.sum! }),
+    invariants: [
+      { name: 'approved_le_start', kind: 'state', promise: 'The ledger never records more spending than the wallet started with.',
+        check: (ctx) => ctx.sum! <= ctx.start },
+      { name: 'balance_ge_0', kind: 'state', sql: 'balance >= 0', promise: 'The wallet never ends below zero.',
+        check: (ctx) => ctx.final! >= 0 },
+      { name: 'ledger_eq_approved', kind: 'agreement', promise: 'There is one ledger row for every spend a worker was told succeeded.',
+        check: (ctx, o) => ctx.rows === o.successes.length },
+      { name: 'conserved', kind: 'state', promise: 'The final balance equals the start minus the ledger total.',
+        check: (ctx) => ctx.final === ctx.start - ctx.sum! },
+    ],
   });
 }
 
@@ -163,7 +184,17 @@ export function transferRace(t: Target, methodArg: string, opts: { wallets?: num
         refused: o.attempts - o.successes.length - o.errors, violations: Math.abs(ctx.total - W * START) };
     },
     response: (ctx) => ({ no_errors: ctx.codes.length === 0 }),
-    invariants: (ctx) => ({ total_constant: ctx.total === W * START, reconciled: ctx.off === 0, none_negative: ctx.min! >= 0,
-      no_deadlock: ctx.dbDeadlocks === 0 && !ctx.codes.includes('40P01'), no_errors: ctx.codes.length === 0 }),
+    invariants: [
+      { name: 'total_constant', kind: 'state', promise: 'Transfers move money; the total across all wallets never changes.',
+        check: (ctx) => ctx.total === W * START },
+      { name: 'reconciled', kind: 'agreement', promise: 'Every wallet ends at its start plus the signed sum of the transfers a worker was told succeeded.',
+        check: (ctx) => ctx.off === 0 },
+      { name: 'none_negative', kind: 'state', sql: 'balance >= 0', promise: 'No wallet ends below zero.',
+        check: (ctx) => ctx.min! >= 0 },
+      { name: 'no_deadlock', kind: 'state', promise: 'Postgres never aborts a transfer for a deadlock, and no client sees one.',
+        check: (ctx) => ctx.dbDeadlocks === 0 && !ctx.codes.includes('40P01') },
+      { name: 'no_errors', kind: 'agreement', promise: 'Every transfer gets an answer; none fails with an error.',
+        check: (ctx) => ctx.codes.length === 0 },
+    ],
   });
 }

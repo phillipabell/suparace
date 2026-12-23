@@ -8,6 +8,11 @@
   list. New exports `promisesOf`, types `Invariant`, `InvariantKind`, `Promised`. Example
   `examples/spend-declared.race.mjs` (loads in tests; run against a local Podman stack 2026-12-23: naive flagged 9/9, atomic 0/9, N=50). `suparace init` still writes the
   closure form, because the workflow it writes pins the `v0.3.0` action, which does not know the list form.
+- The built-in races (claim, spend, spend-ledger, transfer, webhook, crash, and the RLS spend and claim races) now
+  declare their invariants as promises (same check names, same checks). Compared on a local Podman stack, old code
+  against new at N=50 (burst x3: claim, spend, spend-ledger, webhook, transfer; drain x2: crash): every race has the
+  same flagged-run count, the same expect result and the same failing check names. The RLS races type-check but
+  were not run (they need the auth service).
 - Tests: 30.
 - `suparace init --ci` also writes `.github/workflows/suparace.yml` (template `templates/suparace.yml`, replaces
   `examples/suparace-ci.yml`): one job, action pinned to the `v0.3.0` tag; the throwaway-project job is a comment.

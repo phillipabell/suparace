@@ -100,13 +100,13 @@ export function crashRace(t: Target, spec: string, vt = DEFAULT_VT_S): Race {
         jobs_done: ctx.done, lost_jobs: lost, side_effects: eff.length, double_completed: extra,
         redelivered: ctx.redelivered, queue_left: ctx.left, violations: lost + extra };
     },
-    invariants: (ctx) => {
-      const per = ctx.per!;
-      return {
-        no_lost_jobs: ctx.done === ctx.jobs,
-        effect_once_per_job: per.size === ctx.jobs && [...per.values()].every((c) => c === 1),
-        queue_drained: ctx.left === 0,
-      };
-    },
+    invariants: [
+      { name: 'no_lost_jobs', kind: 'state', promise: 'Every job is finished, including those a crashed worker had taken.',
+        check: (ctx) => ctx.done === ctx.jobs },
+      { name: 'effect_once_per_job', kind: 'state', promise: 'Every job has its side effect applied exactly once, even when it is redelivered.',
+        check: (ctx) => { const per = ctx.per!; return per.size === ctx.jobs && [...per.values()].every((c) => c === 1); } },
+      { name: 'queue_drained', kind: 'state', promise: 'When the workers are done, the queue is empty.',
+        check: (ctx) => ctx.left === 0 },
+    ],
   });
 }

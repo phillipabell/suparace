@@ -102,13 +102,19 @@ function spendRace(method: string, role: Role): Race {
       return { op: 'spend', method, role, start: c.start, w1: c.w1, w2: c.w2, overspend: Math.max(0, ok - c.start),
         lost_updates: c.w1! - (c.start - ok), live_done: owner ? c.w1 === 0 : null };
     },
-    invariants: (c, o) => {
-      const ok = o.successes.length;
-      const chk: Record<string, boolean> = { race_approved_le_start: ok <= c.start, race_conserved: c.w1 === c.start - ok,
-        race_balance_ge_0: c.w1! >= 0, rls_wallet2_untouched: c.w2 === c.start };
-      if (!owner) chk.rls_nonowner_no_effect = ok === 0 && c.w1 === c.start;
-      return chk;
-    },
+    invariants: [
+      { name: 'race_approved_le_start', kind: 'agreement', promise: 'Callers are never told yes more times than the wallet held credits.',
+        check: (c, o) => o.successes.length <= c.start },
+      { name: 'race_conserved', kind: 'agreement', promise: 'The final balance equals the start minus every spend a caller was told succeeded.',
+        check: (c, o) => c.w1 === c.start - o.successes.length },
+      { name: 'race_balance_ge_0', kind: 'state', sql: 'balance >= 0', promise: 'The wallet never ends below zero.',
+        check: (c) => c.w1! >= 0 },
+      { name: 'rls_wallet2_untouched', kind: 'state', promise: "Nobody changes the other tenant's wallet.",
+        check: (c) => c.w2 === c.start },
+      ...(owner ? [] : [{ name: 'rls_nonowner_no_effect', kind: 'agreement' as const,
+        promise: "A caller who does not own the wallet is never told yes and changes nothing of it.",
+        check: (c: C, o: { successes: number[] }) => o.successes.length === 0 && c.w1 === c.start }]),
+    ],
   });
 }
 
@@ -150,17 +156,18 @@ function claimRace(method: string, role: Role): Race {
         : (role === 'user_a' ? c.pending.a : c.pending.b) === 0;
       return { op: 'claim', method, role, pending_a: c.pending.a, pending_b: c.pending.b, live_done: live };
     },
-    invariants: (c, o) => {
-      const distinct = new Set(o.successes);
-      const chk: Record<string, boolean> = { race_claimed_once: distinct.size === o.successes.length };
-      const me = uidOf(role);
-      if (me) {
-        chk.rls_own_jobs_only = [...distinct].every((id) => c.owners!.get(id) === me);
-        chk.rls_other_untouched = (role === 'user_a' ? c.pending!.b : c.pending!.a) === c.each;
-      }
-      if (role === 'anon') chk.rls_anon_no_effect = o.successes.length === 0 && c.pending!.a + c.pending!.b === 2 * c.each;
-      return chk;
-    },
+    invariants: [
+      { name: 'race_claimed_once', kind: 'agreement', promise: 'No job is handed to more than one caller.',
+        check: (_c, o) => new Set(o.successes).size === o.successes.length },
+      ...(uidOf(role) ? [
+        { name: 'rls_own_jobs_only', kind: 'agreement' as const, promise: 'A signed-in caller is only ever handed its own jobs.',
+          check: (c: C, o: { successes: number[] }) => [...new Set(o.successes)].every((id) => c.owners!.get(id) === uidOf(role)) },
+        { name: 'rls_other_untouched', kind: 'state' as const, promise: "A signed-in caller leaves the other tenant's jobs pending.",
+          check: (c: C) => (role === 'user_a' ? c.pending!.b : c.pending!.a) === c.each },
+      ] : []),
+      ...(role === 'anon' ? [{ name: 'rls_anon_no_effect', kind: 'agreement' as const, promise: 'An anonymous caller is never handed a job and changes nothing.',
+        check: (c: C, o: { successes: number[] }) => o.successes.length === 0 && c.pending!.a + c.pending!.b === 2 * c.each }] : []),
+    ],
   });
 }
 

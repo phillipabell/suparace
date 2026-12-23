@@ -84,14 +84,15 @@ export function webhookRace(t: Target, spec: string): Race {
         handlers_reported_processed: o.successes.length, violations: extra };
     },
     // response scoring: no response hook, so only thrown errors flag it (naive returns 2xx on every call)
-    invariants: (ctx, o) => {
-      const per = ctx.perEvent!;
-      return {
-        effect_once_per_event: per.size === ctx.events && [...per.values()].every((c) => c === 1),
-        every_event_marked: ctx.marked === ctx.events,
-        processed_replies_eq_effects: o.successes.length === [...per.values()].reduce((a, c) => a + c, 0),
-        no_errors: o.errors === 0,
-      };
-    },
+    invariants: [
+      { name: 'effect_once_per_event', kind: 'state', promise: 'Every event has its side effect applied exactly once, however many times it is delivered.',
+        check: (ctx) => { const per = ctx.perEvent!; return per.size === ctx.events && [...per.values()].every((c) => c === 1); } },
+      { name: 'every_event_marked', kind: 'state', promise: 'Every delivered event ends up marked as processed.',
+        check: (ctx) => ctx.marked === ctx.events },
+      { name: 'processed_replies_eq_effects', kind: 'agreement', promise: 'Handlers are told "processed" exactly as many times as side effects were applied.',
+        check: (ctx, o) => o.successes.length === [...ctx.perEvent!.values()].reduce((a, c) => a + c, 0) },
+      { name: 'no_errors', kind: 'agreement', promise: 'No handler call fails with an error.',
+        check: (_ctx, o) => o.errors === 0 },
+    ],
   });
 }
