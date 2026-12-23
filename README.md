@@ -231,6 +231,13 @@ github:phillipabell/suparace#v0.3.0 suparace init --ci` (4.6 s, cold cache), `gi
 passed, job time **1m53s** against 1m58s before `mailpit` was excluded: one run each, so the 5 s difference is within
 what run-to-run variation could produce. We did not read the pull logs for `toomanyrequests` on this run.
 
+**v0.4.0 rerun (2026-12-23, declared form):** the same private repo, emptied, then `npx --package
+github:phillipabell/suparace#v0.4.0 suparace init --ci` from a cold npm cache with no GitHub login (5.9 s), commit, push
+and one `gh workflow run`, nothing edited. `spend:atomic` passed (0/3 runs flagged, 25 successes each), job time 1m42s.
+With the one word `spend:atomic` changed to `spend:naive` the job failed as it should (3/3 flagged, 50 told yes on 25
+credits, 1m48s) and the log printed both broken promises in words (`no_overspend`, `balance_matches`). One run each.
+Before the tag was cut, the same workflow pinned to the release commit passed once (2m29s).
+
 ## RLS matrix: the races through the Data API with real JWTs (measured 2026-10-22)
 
 `src/rls.ts` (schema `sql/004_rls.sql`, remove with `sql/004_rls_drop.sql`). Two throwaway users are created with
