@@ -161,8 +161,10 @@ on the naive and the atomic wallet; 6 of the 30 tests). The example file was run
 9 of 9 runs, with `no_overspend` and `balance_matches` failing and their promises printed (50 clients told yes against
 25 credits); `spend:atomic` was flagged 0 of 9, 25 successes every run. `balance_ge_0` never fired on the naive wallet,
 because that bug overspends the count, not the balance. Counted by hand in this repo's own scenarios (`src/`): 31 named checks in 8
-races, 16 state and 15 agreement. Those built-in scenarios and the file `suparace init` writes still use the closure
-form. Hypothesis, untested: that a reader finds the promise list clearer than the closures.
+races, 16 state and 15 agreement. The built-in scenarios now declare their promises too; old code and new were compared on throwaway local stacks at N=50 and
+every race, including the 36 RLS race x role cells (run with the auth service, GoTrue 2.186.0), kept the same
+flagged-run count, expect result and failing check names (details in `CHANGELOG.md`). Not measured: other N, a hosted
+project. The file `suparace init` writes still uses the closure form. Hypothesis, untested: that a reader finds the promise list clearer than the closures.
 
 Closest tool found for race tests with a business rule: [isolab](https://pypi.org/project/isolab) (Python, forces
 one exact interleaving on direct Postgres sessions). It does not go through the Data API, RLS or JWTs, which is what

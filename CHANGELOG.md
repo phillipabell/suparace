@@ -11,8 +11,11 @@
 - The built-in races (claim, spend, spend-ledger, transfer, webhook, crash, and the RLS spend and claim races) now
   declare their invariants as promises (same check names, same checks). Compared on a local Podman stack, old code
   against new at N=50 (burst x3: claim, spend, spend-ledger, webhook, transfer; drain x2: crash): every race has the
-  same flagged-run count, the same expect result and the same failing check names. The RLS races type-check but
-  were not run (they need the auth service).
+  same flagged-run count, the same expect result and the same failing check names. The RLS races were compared
+  the same way on a second throwaway stack with the auth service (Postgres 17.6, PostgREST 12.2.12 and GoTrue 2.186.0
+  in Podman, 2026-12-23), old code against new, 3 passes of N=50 burst x3 runs each: all 36 race x role cells have the
+  same flagged-run count (72 of 324 runs on each side, all in the 8 cells that expect a violation), the same expect
+  result and the same failing check names; every cell matched its expected outcome.
 - Tests: 30.
 - `suparace init --ci` also writes `.github/workflows/suparace.yml` (template `templates/suparace.yml`, replaces
   `examples/suparace-ci.yml`): one job, action pinned to the `v0.3.0` tag; the throwaway-project job is a comment.
