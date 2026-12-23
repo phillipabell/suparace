@@ -156,8 +156,11 @@ invariants: [
 - Example: `examples/spend-declared.race.mjs` (the quickstart spend race in this form).
 
 What is measured and what is not: the declared form is covered by the in-memory tests (same flags as the closure form
-on the naive and the atomic wallet; 6 of the 30 tests). The example file loads and lists its promises, but it has
-**not** been run against a database yet. Counted by hand in this repo's own scenarios (`src/`): 31 named checks in 8
+on the naive and the atomic wallet; 6 of the 30 tests). The example file was run against a throwaway local stack
+(Postgres 17.6 and PostgREST 12.2.12 in Podman, 2026-12-23), 3 passes of N=50, 3 runs each: `spend:naive` was flagged
+9 of 9 runs, with `no_overspend` and `balance_matches` failing and their promises printed (50 clients told yes against
+25 credits); `spend:atomic` was flagged 0 of 9, 25 successes every run. `balance_ge_0` never fired on the naive wallet,
+because that bug overspends the count, not the balance. Counted by hand in this repo's own scenarios (`src/`): 31 named checks in 8
 races, 16 state and 15 agreement. Those built-in scenarios and the file `suparace init` writes still use the closure
 form. Hypothesis, untested: that a reader finds the promise list clearer than the closures.
 
