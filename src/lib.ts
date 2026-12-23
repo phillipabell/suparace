@@ -13,6 +13,10 @@
 //   response:  a run is flagged if any response check is false or any actor call threw (what a tool that only
 //              sees HTTP responses can know).
 // Exit code: 0 when every run matches race.expect ('clean' = no flag, 'violation' = flagged), 1 otherwise.
+//
+// invariants has two forms. The closure form returns { name: boolean }. The declared form is an array of
+// { name, kind, promise, check, sql? }: each invariant is written once as data, so the check, the failure text and
+// the `suparace promises` listing all read the same declaration.
 
 export type Mode = 'burst' | 'drain';
 export type Score = 'invariant' | 'response' | 'both';
@@ -30,6 +34,23 @@ export interface Outcome<R> {
   errors: number; attempts: number; wall_ms: number; latencies_ms: number[];
 }
 
+/** state: a predicate over the final database rows only. agreement: what the clients were told against what the
+ *  database holds (no database constraint can express it, the database never sees the responses). */
+export type InvariantKind = 'state' | 'agreement';
+
+export interface Invariant<C = any, R = any> {
+  name: string;
+  kind: InvariantKind;
+  /** one plain sentence a reader can hold the code to; printed when the check fails */
+  promise: string;
+  check: (ctx: C, out: Outcome<R>) => Awaitable<boolean>;
+  /** optional, kind 'state' only: the same rule as a single-row SQL predicate. Listed as a suggested CHECK, never applied. */
+  sql?: string;
+}
+
+/** the part of a declared invariant that is data (what reports and listings carry) */
+export type Promised = Pick<Invariant, 'name' | 'kind' | 'promise' | 'sql'>;
+
 export interface RaceSpec<C, W, R> {
   name: string;
   /** reset the target and return a context shared by all hooks of this run */
@@ -38,8 +59,9 @@ export interface RaceSpec<C, W, R> {
   worker?: (ctx: C, i: number) => Awaitable<W>;
   /** one attempt. Return a value on success, null when refused / nothing left (stops the worker), throw on error */
   actor: (w: W, ctx: C, i: number, attempt: number) => Promise<R | null>;
-  /** DB-state checks. All must be true for the run to pass invariant scoring. */
-  invariants: (ctx: C, out: Outcome<R>) => Awaitable<Checks>;
+  /** DB-state checks. All must be true for the run to pass invariant scoring.
+   *  Either a closure returning { name: boolean }, or a declared list (see Invariant). */
+  invariants: ((ctx: C, out: Outcome<R>) => Awaitable<Checks>) | Invariant<C, R>[];
   /** response-only checks (no DB reads). Optional; errors > 0 always flags response scoring. */
   response?: (ctx: C, out: Outcome<R>) => Awaitable<Checks>;
   /** extra numbers for the report row (violations, final balance, ...) */
@@ -73,13 +95,49 @@ export interface Row {
 export interface Report {
   suparace: string; race: string; expect: 'clean' | 'violation'; mode: Mode; n: number; runs: number; score: Score;
   rows: Row[]; flagged_runs: number; pass: boolean;
+  /** declared invariants only: the promise behind each check name */
+  promises?: Promised[];
 }
 
 export type Race<C = any, W = any, R = any> = Required<Pick<RaceSpec<C, W, R>, 'name' | 'setup' | 'actor' | 'invariants'>> & RaceSpec<C, W, R>;
 
 export function defineRace<C, W = undefined, R = unknown>(spec: RaceSpec<C, W, R>): Race<C, W, R> {
   for (const k of ['name', 'setup', 'actor', 'invariants'] as const) if (!spec[k]) throw new Error(`defineRace: ${k} is required`);
+  if (Array.isArray(spec.invariants)) validateInvariants(spec.name, spec.invariants);
+  else if (typeof spec.invariants !== 'function') throw new Error(`defineRace: ${spec.name}: invariants must be a function or an array`);
   return spec as Race<C, W, R>;
+}
+
+function validateInvariants(race: string, list: Invariant[]): void {
+  const bad = (m: string): never => { throw new Error(`defineRace: ${race}: ${m}`); };
+  if (!list.length) bad('invariants is an empty list (a race with no promise checks nothing)');
+  const seen = new Set<string>();
+  for (const [i, v] of list.entries()) {
+    const at = `invariants[${i}]${v && typeof v.name === 'string' && v.name ? ` (${v.name})` : ''}`;
+    if (!v || typeof v !== 'object') bad(`${at} must be an object { name, kind, promise, check }`);
+    if (typeof v.name !== 'string' || !v.name) bad(`${at} needs a name`);
+    if (seen.has(v.name)) bad(`${at} repeats a name`);
+    seen.add(v.name);
+    if (v.kind !== 'state' && v.kind !== 'agreement') bad(`${at} kind must be 'state' or 'agreement'`);
+    if (typeof v.promise !== 'string' || !v.promise.trim()) bad(`${at} needs a promise (one plain sentence)`);
+    if (typeof v.check !== 'function') bad(`${at} needs a check function`);
+    if (v.sql !== undefined && (typeof v.sql !== 'string' || !v.sql.trim())) bad(`${at} sql must be a non-empty string`);
+    if (v.sql !== undefined && v.kind !== 'state') bad(`${at} sql is only for kind 'state' (the database never sees the responses)`);
+  }
+}
+
+/** the declared promises of a race; [] for the closure form (its promises live only in code) */
+export function promisesOf(race: Pick<RaceSpec<any, any, any>, 'invariants'>): Promised[] {
+  if (!Array.isArray(race.invariants)) return [];
+  return race.invariants.map(({ name, kind, promise, sql }) => sql === undefined ? { name, kind, promise } : { name, kind, promise, sql });
+}
+
+async function evalInvariants<C, R>(race: Race<C, any, R>, ctx: C, out: Outcome<R>): Promise<Checks> {
+  if (!Array.isArray(race.invariants)) return race.invariants(ctx, out);
+  const checks: Checks = {};
+  // in order, one at a time: checks may share a database read cached on ctx
+  for (const v of race.invariants) checks[v.name] = (await v.check(ctx, out)) === true;
+  return checks;
 }
 
 export const defaultItems = (n: number, mode: Mode) => Math.floor((mode === 'burst' ? 0.5 : 5) * n);
@@ -120,7 +178,7 @@ export async function runOnce<C, W, R>(race: Race<C, W, R>, info: RunInfo, maxLo
     if (race.measure) Object.assign(row, await race.measure(ctx, out));
     let flagged = false;
     if (score !== 'response') {
-      row.invariants = await race.invariants(ctx, out); row.invariant_flag = !allTrue(row.invariants); flagged ||= row.invariant_flag;
+      row.invariants = await evalInvariants(race, ctx, out); row.invariant_flag = !allTrue(row.invariants); flagged ||= row.invariant_flag;
     }
     if (score !== 'invariant') {
       row.response = race.response ? await race.response(ctx, out) : {};
@@ -144,8 +202,9 @@ export async function runRace(race: Race, opts: RunOptions): Promise<Report> {
     rows.push(row); opts.onRow?.(row);
   }
   const flagged = rows.filter((x) => x.flagged).length;
+  const promises = promisesOf(race);
   return { suparace: '0.3.0', race: race.name, expect: race.expect ?? 'clean', mode, n: opts.n, runs, score, rows,
-    flagged_runs: flagged, pass: rows.every((x) => x.pass) };
+    flagged_runs: flagged, pass: rows.every((x) => x.pass), ...(promises.length ? { promises } : {}) };
 }
 
 /** 0 if every report passed (matched its expect), 1 otherwise */

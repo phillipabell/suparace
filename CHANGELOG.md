@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Declared invariants: `invariants` may be a list of `{ name, kind: 'state' | 'agreement', promise, check, sql? }`
+  beside the closure form, which is unchanged. A failed check prints its promise; reports carry `promises`;
+  new `suparace promises [files|dirs] [--race a,b] [--json]` lists them with no database. `defineRace` validates the
+  list. New exports `promisesOf`, types `Invariant`, `InvariantKind`, `Promised`. Example
+  `examples/spend-declared.race.mjs` (loads in tests; not run against a database). `suparace init` still writes the
+  closure form, because the workflow it writes pins the `v0.3.0` action, which does not know the list form.
+- Tests: 30.
 - `suparace init --ci` also writes `.github/workflows/suparace.yml` (template `templates/suparace.yml`, replaces
   `examples/suparace-ci.yml`): one job, action pinned to the `v0.3.0` tag; the throwaway-project job is a comment.
 - Action: `mailpit` added to the default `exclude-services` (fewer images to pull; gotrue stays for the RLS races).

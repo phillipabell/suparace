@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, copyFileSyn
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { defineRace, runRace, exitCode, type Mode, type Score, type Race, type Report } from './lib.ts';
+import { defineRace, runRace, exitCode, promisesOf, type Mode, type Score, type Race, type Report, type Promised } from './lib.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const VERSION: string = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
@@ -16,6 +16,8 @@ Usage:
   suparace init [dir] [--ci] write <dir>/quickstart.sql and <dir>/spend.race.mjs (default dir: suparace);
                              --ci also writes .github/workflows/suparace.yml (the GitHub Action, pinned to a release tag)
   suparace run [files|dirs]  run race files (default: suparace/*.race.{mjs,js,ts,mts})
+  suparace promises [files|dirs] [--race a,b] [--json]
+                             list the declared invariants of each race: name, kind, promise (no database needed)
 
 run options:
   --race a,b                 only races with these names
@@ -143,12 +145,52 @@ export async function run(argv: string[], env = process.env, log = (s: string) =
     log(`${rep.pass ? 'PASS' : 'FAIL'} ${race.name}  N=${n} ${mode} expect=${rep.expect}  flagged ${rep.flagged_runs}/${runs}` +
       (bad.size ? `  failed: ${[...bad].join(', ')}` : '') + (errs ? `  errors: ${errs}` : '') +
       `  successes/run: ${rep.rows.map((r) => r.successes).join(',')}  ${((performance.now() - t0) / 1000).toFixed(1)}s`);
+    // declared invariants: say which promise each failed check stands for
+    for (const p of rep.promises ?? []) if (bad.has(p.name)) log(`  broken promise ${p.name} (${p.kind}): ${p.promise}`);
   }
   const code = exitCode(reports);
   const summary = { suparace: VERSION, pass: code === 0, reports };
   if (o.out) { const { writeFileSync } = await import('node:fs'); writeFileSync(o.out, JSON.stringify(summary, null, 1)); log(`wrote ${o.out}`); }
   if (o.json) console.log(JSON.stringify(summary));
   return { code, reports };
+}
+
+export interface PromiseList { race: string; expect: 'clean' | 'violation'; declared: boolean; promises: Promised[] }
+
+/** `suparace promises`: what each race promises, read from the declarations. Runs no race and opens no connection. */
+export async function promises(argv: string[], env = process.env, out = (s: string) => console.log(s)): Promise<PromiseList[]> {
+  const a = [...argv];
+  const j = a.indexOf('--json'); const json = j >= 0; if (json) a.splice(j, 1);
+  let only: string[] | undefined;
+  const r = a.indexOf('--race');
+  if (r >= 0) {
+    const v = a[r + 1]; if (v === undefined || v.startsWith('--')) fail('--race needs a value');
+    only = v.split(','); a.splice(r, 2);
+  }
+  const unknown = a.find((x) => x.startsWith('--')); if (unknown) fail(`unknown option ${unknown}`);
+  // Race files often build a client while loading. Listing never sends a request, so placeholders stand in for
+  // whatever is not set and the command works with no environment at all.
+  const h = helpers({ SUPABASE_URL: 'http://127.0.0.1:9', SUPABASE_SERVICE_ROLE_KEY: 'not-used-for-listing',
+    SUPABASE_ANON_KEY: 'not-used-for-listing', ...env });
+  let races = await loadRaces(findRaceFiles(a), h);
+  if (only) {
+    const missing = only.filter((n) => !races.some((x) => x.name === n));
+    if (missing.length) fail(`no race named ${missing.join(', ')} (have: ${races.map((x) => x.name).join(', ')})`);
+    races = races.filter((x) => only!.includes(x.name));
+  }
+  const list: PromiseList[] = races.map((x) => ({ race: x.name, expect: x.expect ?? 'clean',
+    declared: Array.isArray(x.invariants), promises: promisesOf(x) }));
+  if (json) { out(JSON.stringify(list)); return list; }
+  for (const l of list) {
+    out(`${l.race}  (expect ${l.expect})`);
+    if (!l.declared) { out('  invariants are a closure: no declared promises to list'); continue; }
+    const w = Math.max(...l.promises.map((p) => p.name.length));
+    for (const p of l.promises) {
+      out(`  ${p.name.padEnd(w)}  ${p.kind.padEnd(9)}  ${p.promise}`);
+      if (p.sql) out(`  ${''.padEnd(w)}  ${''.padEnd(9)}  suggested constraint (not applied): CHECK (${p.sql})`);
+    }
+  }
+  return list;
 }
 
 export async function main(argv = process.argv.slice(2)): Promise<number> {
@@ -164,6 +206,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       return 0;
     }
     if (cmd === 'run') return (await run(rest)).code;
+    if (cmd === 'promises') { await promises(rest); return 0; }
     fail(`unknown command ${cmd} (try --help)`);
   } catch (e: any) {
     console.error(e instanceof ConfigError ? `suparace: ${e.message}`

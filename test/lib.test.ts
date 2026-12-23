@@ -78,3 +78,60 @@ test('helpers', () => {
   assert.equal(percentile([], .5), 0); assert.equal(percentile([3, 1, 2], .5), 2);
   assert.equal(defaultItems(100, 'burst'), 50); assert.equal(defaultItems(100, 'drain'), 500);
 });
+
+// Declared invariants: the same wallet race, each invariant written once as data.
+function declaredWallet(kind: 'naive' | 'atomic') {
+  const w = walletRace(kind);
+  return defineRace<{ balance: number; start: number }, undefined, number>({
+    ...w, name: `mem-declared:${kind}`,
+    invariants: [
+      { name: 'balance_ge_0', kind: 'state', promise: 'The wallet never ends below zero.', sql: 'balance >= 0',
+        check: (db) => db.balance >= 0 },
+      { name: 'conserved', kind: 'agreement', promise: 'Final balance equals the start minus every approved spend.',
+        check: async (db, o) => { await tick(); return db.balance === db.start - o.successes.length; } },
+    ],
+  });
+}
+
+test('declared invariants score the same as the closure form and carry their promises in the report', async () => {
+  const { promisesOf } = await import('../src/lib.ts');
+  for (const kind of ['naive', 'atomic'] as const) {
+    const closure = await runRace(walletRace(kind), { n: 40, runs: 2 });
+    const declared = await runRace(declaredWallet(kind), { n: 40, runs: 2 });
+    assert.equal(declared.flagged_runs, closure.flagged_runs);
+    assert.equal(declared.pass, closure.pass);
+    assert.equal(closure.promises, undefined);                  // closure form: report shape unchanged
+    assert.deepEqual(declared.promises, promisesOf(declaredWallet(kind)));
+    for (const [i, r] of declared.rows.entries()) {
+      assert.deepEqual(Object.keys(r.invariants!), ['balance_ge_0', 'conserved']);
+      assert.equal(r.invariants!.conserved, closure.rows[i].invariants!.conserved);
+    }
+  }
+  const naive = await runRace(declaredWallet('naive'), { n: 40, runs: 1 });
+  assert.deepEqual(naive.rows[0].invariants, { balance_ge_0: true, conserved: false });  // a state check alone would miss it
+  assert.deepEqual(naive.promises![0], { name: 'balance_ge_0', kind: 'state', promise: 'The wallet never ends below zero.', sql: 'balance >= 0' });
+  assert.equal('check' in naive.promises![0], false);
+  assert.equal('sql' in naive.promises![1], false);
+});
+
+test('a declared check that returns a non-boolean counts as false', async () => {
+  const r = defineRace({ name: 'truthy', setup: () => ({}), actor: async () => null,
+    invariants: [{ name: 'x', kind: 'state', promise: 'p', check: (() => 1) as any }] });
+  const rep = await runRace(r, { n: 1 });
+  assert.equal(rep.rows[0].invariants!.x, false);
+});
+
+test('defineRace rejects malformed declared invariants, naming the race and the entry', () => {
+  const mk = (invariants: any) => () => defineRace({ name: 'r', setup: () => ({}), actor: async () => null, invariants });
+  const ok = { name: 'a', kind: 'state', promise: 'p', check: () => true };
+  assert.doesNotThrow(mk([ok]));
+  assert.throws(mk([]), /r: invariants is an empty list/);
+  assert.throws(mk('nope'), /must be a function or an array/);
+  assert.throws(mk([{ ...ok, name: '' }]), /invariants\[0\] needs a name/);
+  assert.throws(mk([ok, ok]), /invariants\[1\] \(a\) repeats a name/);
+  assert.throws(mk([{ ...ok, kind: 'other' }]), /kind must be 'state' or 'agreement'/);
+  assert.throws(mk([{ ...ok, promise: '  ' }]), /needs a promise/);
+  assert.throws(mk([{ ...ok, check: true }]), /needs a check function/);
+  assert.throws(mk([{ ...ok, kind: 'agreement', sql: 'x > 0' }]), /sql is only for kind 'state'/);
+  assert.throws(mk([null]), /invariants\[0\] must be an object/);
+});

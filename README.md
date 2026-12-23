@@ -125,7 +125,45 @@ process.exit(exitCode(report));
 - CLI: `./run.sh 100 --mode burst --runs 3 [--race claim,spend:naive,spend-ledger] [--score both] [--out FILE]`.
   One JSON row per run on stdout, a JSON report file with `pass` per race, PASS/FAIL lines on stderr.
   v0.1 invocations still work (`BURST=1`, `--score` alone runs the ledger scenario in burst mode).
-- Tests: `npm test` (node:test, in-memory races, no Supabase needed; 14 tests).
+- Tests: `npm test` (node:test, in-memory races, no Supabase needed; 30 tests).
+
+### Declared invariants: each promise written once
+
+`invariants` can also be a list. Each entry is one promise the code makes, written as data:
+
+```ts
+invariants: [
+  { name: 'balance_ge_0', kind: 'state', sql: 'balance >= 0',
+    promise: 'The wallet never ends below zero.',
+    check: async (ctx) => (await finalBalance(ctx)) >= 0 },
+  { name: 'balance_matches', kind: 'agreement',
+    promise: 'The final balance equals the start minus every spend a client was told succeeded.',
+    check: async (ctx, out) => (await finalBalance(ctx)) === ctx.start - out.successes.length },
+],
+```
+
+- `kind: 'state'` is a rule about the final database rows alone. `kind: 'agreement'` compares what the clients were
+  told with what the database holds. A database constraint can enforce some state rules; it cannot enforce an
+  agreement rule, because the database never sees the responses.
+- A failed check prints its promise: `broken promise balance_matches (agreement): The final balance equals ...`.
+  The JSON report carries the list under `promises`.
+- `suparace promises [files|dirs]` lists name, kind and promise for every race without running anything or opening a
+  connection (`--json` for the same as JSON). For a state rule with `sql`, it prints the matching `CHECK (...)` as a
+  suggestion. It never applies it.
+- The closure form above still works, unchanged. Scoring is the same for both forms.
+- `defineRace` rejects a list entry with no name, a repeated name, no promise, no check, a kind other than the two
+  above, or `sql` on an agreement rule.
+- Example: `examples/spend-declared.race.mjs` (the quickstart spend race in this form).
+
+What is measured and what is not: the declared form is covered by the in-memory tests (same flags as the closure form
+on the naive and the atomic wallet; 6 of the 30 tests). The example file loads and lists its promises, but it has
+**not** been run against a database yet. Counted by hand in this repo's own scenarios (`src/`): 31 named checks in 8
+races, 16 state and 15 agreement. Those built-in scenarios and the file `suparace init` writes still use the closure
+form. Hypothesis, untested: that a reader finds the promise list clearer than the closures.
+
+Closest tool found for race tests with a business rule: [isolab](https://pypi.org/project/isolab) (Python, forces
+one exact interleaving on direct Postgres sessions). It does not go through the Data API, RLS or JWTs, which is what
+this harness is for.
 
 Note: `claim:atomic_update` now fails CI in burst mode. Its double-claim count is still 0, but the `none_left`
 invariant catches the stall described below (about half the jobs left pending). That is the harness doing its job.
@@ -607,6 +645,9 @@ stock never oversold, each job claimed once). Write those as explicit contracts 
 same statement drives the race check, the docs and any future proof. Prior art to look at before building: CrossHair
 (solver-checked Python contracts), Nagini, Dafny/TLA+ models of the lock-ordering fix. Prompted by Anthropic's Rattle
 (Dec 2026, verified Rust-like language, x86-64 Linux only, so not adopted).
+Built so far (the harness half only): see "Declared invariants: each promise written once" above. Not built: contracts
+on the RPCs themselves, and any proof. Solver-checked contracts (CrossHair, Nagini) were read and set aside: they are
+Python-only and cannot see Postgres or the network, which is where this bug lives.
 
 ## Roadmap
 

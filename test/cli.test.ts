@@ -87,3 +87,66 @@ export default { name: 'ts:one', setup: () => ({}), actor: async (): Promise<num
   const races = await loadRaces(findRaceFiles([d]), helpers({}));
   assert.equal(races[0].name, 'ts:one');
 });
+
+// the same in-memory race with declared invariants, next to a closure-form race
+const DECLARED = `
+const tick = () => new Promise((r) => setImmediate(r));
+export default () => ['naive', 'atomic'].map((kind) => ({
+  name: 'dec:' + kind, defaults: { n: 20, runs: 2 },
+  setup: ({ items }) => ({ balance: items, start: items }),
+  actor: async (_w, db) => {
+    if (kind === 'atomic') { await tick(); if (db.balance < 1) return null; return --db.balance; }
+    const read = db.balance; await tick(); if (read < 1) return null; db.balance = read - 1; return read - 1;
+  },
+  invariants: [
+    { name: 'balance_ge_0', kind: 'state', sql: 'balance >= 0', promise: 'The wallet never ends below zero.',
+      check: (db) => db.balance >= 0 },
+    { name: 'balance_matches', kind: 'agreement', promise: 'The final balance equals the start minus every approved spend.',
+      check: (db, o) => db.balance === db.start - o.successes.length },
+  ],
+}));`;
+
+test('run prints the broken promise for a failed declared check, and only for failed ones', async () => {
+  const d = tmp(); writeFileSync(join(d, 'dec.race.mjs'), DECLARED);
+  const lines: string[] = [];
+  const out = join(d, 'r.json');
+  const res = await run([d, '--out', out], {}, (s) => lines.push(s));
+  assert.equal(res.code, 1);
+  const text = lines.join('\n');
+  assert.match(text, /FAIL dec:naive .*failed: balance_matches/);
+  assert.match(text, /broken promise balance_matches \(agreement\): The final balance equals the start minus every approved spend\./);
+  assert.doesNotMatch(text, /broken promise balance_ge_0/);
+  assert.equal(lines.filter((l) => l.includes('broken promise')).length, 1);     // nothing under the passing race
+  const saved = JSON.parse(readFileSync(out, 'utf8'));
+  assert.equal(saved.reports[0].promises.length, 2);
+  assert.equal(saved.reports[0].promises[0].sql, 'balance >= 0');
+});
+
+test('promises lists declared invariants without a database, and says so for a closure race', async () => {
+  const { promises } = await import('../src/cli.ts');
+  const d = tmp();
+  writeFileSync(join(d, 'dec.race.mjs'), DECLARED); writeFileSync(join(d, 'mem.race.mjs'), RACE(''));
+  const lines: string[] = [];
+  const list = await promises([d], {}, (s) => lines.push(s));
+  assert.deepEqual(list.map((l) => [l.race, l.declared, l.promises.length]),
+    [['dec:naive', true, 2], ['dec:atomic', true, 2], ['mem:naive', false, 0], ['mem:atomic', false, 0]]);
+  const text = lines.join('\n');
+  assert.match(text, /balance_ge_0 {5}state {6}The wallet never ends below zero\./);
+  assert.match(text, /suggested constraint \(not applied\): CHECK \(balance >= 0\)/);
+  assert.match(text, /balance_matches {2}agreement {2}The final balance/);
+  assert.match(text, /mem:naive {2}\(expect clean\)\n {2}invariants are a closure/);
+  const json: string[] = [];
+  await promises([d, '--race', 'dec:atomic', '--json'], {}, (s) => json.push(s));
+  const parsed = JSON.parse(json[0]);
+  assert.equal(parsed.length, 1); assert.equal(parsed[0].promises[1].kind, 'agreement');
+  await assert.rejects(promises([d, '--race', 'nope'], {}, () => {}), /no race named nope/);
+  await assert.rejects(promises([d, '--n', '3'], {}, () => {}), /unknown option --n/);
+});
+
+test('the declared example file loads and lists three promises per race', async () => {
+  const { promises } = await import('../src/cli.ts');
+  // no environment at all: the file builds a client while loading, and listing must still work
+  const list = await promises([join(import.meta.dirname, '..', 'examples', 'spend-declared.race.mjs')], {}, () => {});
+  assert.deepEqual(list.map((l) => l.race), ['spend:naive', 'spend:atomic']);
+  for (const l of list) assert.deepEqual(l.promises.map((p) => p.kind), ['state', 'agreement', 'agreement']);
+});
