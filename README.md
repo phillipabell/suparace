@@ -125,7 +125,7 @@ process.exit(exitCode(report));
 - CLI: `./run.sh 100 --mode burst --runs 3 [--race claim,spend:naive,spend-ledger] [--score both] [--out FILE]`.
   One JSON row per run on stdout, a JSON report file with `pass` per race, PASS/FAIL lines on stderr.
   v0.1 invocations still work (`BURST=1`, `--score` alone runs the ledger scenario in burst mode).
-- Tests: `npm test` (node:test, in-memory races, no Supabase needed; 30 tests).
+- Tests: `npm test` (node:test, in-memory races, no Supabase needed; 31 tests).
 
 ### Declared invariants: each promise written once
 
@@ -156,7 +156,7 @@ invariants: [
 - Example: `examples/spend-declared.race.mjs` (the quickstart spend race in this form).
 
 What is measured and what is not: the declared form is covered by the in-memory tests (same flags as the closure form
-on the naive and the atomic wallet; 6 of the 30 tests). The example file was run against a throwaway local stack
+on the naive and the atomic wallet; 6 of the 31 tests). The example file was run against a throwaway local stack
 (Postgres 17.6 and PostgREST 12.2.12 in Podman, 2026-12-23), 3 passes of N=50, 3 runs each: `spend:naive` was flagged
 9 of 9 runs, with `no_overspend` and `balance_matches` failing and their promises printed (50 clients told yes against
 25 credits); `spend:atomic` was flagged 0 of 9, 25 successes every run. `balance_ge_0` never fired on the naive wallet,
@@ -164,7 +164,7 @@ because that bug overspends the count, not the balance. Counted by hand in this 
 races, 16 state and 15 agreement. The built-in scenarios now declare their promises too; old code and new were compared on throwaway local stacks at N=50 and
 every race, including the 36 RLS race x role cells (run with the auth service, GoTrue 2.186.0), kept the same
 flagged-run count, expect result and failing check names (details in `CHANGELOG.md`). Not measured: other N, a hosted
-project. The file `suparace init` writes still uses the closure form. Hypothesis, untested: that a reader finds the promise list clearer than the closures.
+project. Since v0.4.0 the file `suparace init` writes uses the declared form (the same race as the example); that written file, from the packed 0.4.0 tarball in an empty folder, gave the same result on a second throwaway local stack (naive flagged 9 of 9, atomic 0 of 9, N=50). Hypothesis, untested: that a reader finds the promise list clearer than the closures.
 
 Closest tool found for race tests with a business rule: [isolab](https://pypi.org/project/isolab) (Python, forces
 one exact interleaving on direct Postgres sessions). It does not go through the Data API, RLS or JWTs, which is what
@@ -195,11 +195,11 @@ Same counts within run-to-run noise; the fixes are 0 violations in every run und
 
 `action.yml` in this repo is a thin composite action over the CLI. It runs your race files and fails the job when a
 race breaks an invariant, with a results table in the job summary. `npx suparace init --ci` writes
-`.github/workflows/suparace.yml` (one job, pinned to the `v0.3.0` tag) next to the example race.
+`.github/workflows/suparace.yml` (one job, pinned to the `v0.4.0` tag) next to the example race.
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: phillipabell/suparace@v0.3.0    # a release tag, not @main
+- uses: phillipabell/suparace@v0.4.0    # a release tag, not @main
   with:
     target: local                       # supabase start on the runner (GitHub's Docker), torn down after
     sql: suparace/quickstart.sql        # schema + functions under test, applied with psql

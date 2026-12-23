@@ -53,6 +53,22 @@ test('the init race file loads and builds two races with lazy clients', async ()
   assert.deepEqual(races.map((r) => r.name), ['spend:naive', 'spend:atomic']);
 });
 
+test('the init race file declares its promises, and the workflow pin is this version', async () => {
+  const cwd = process.cwd(); const base = tmp(); process.chdir(base);
+  try {
+    init('suparace', quiet, true);
+    const env = { SUPABASE_URL: 'http://127.0.0.1:1', SUPABASE_SERVICE_ROLE_KEY: 'x' };
+    const races = await loadRaces(findRaceFiles(['suparace']), helpers(env));
+    for (const r of races) {
+      assert.ok(Array.isArray(r.invariants), `${r.name} uses the declared form`);
+      assert.deepEqual((r.invariants as { name: string }[]).map((i) => i.name), ['balance_ge_0', 'no_overspend', 'balance_matches']);
+    }
+    const version = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')).version;
+    const pins = readFileSync(join(base, '.github', 'workflows', 'suparace.yml'), 'utf8').match(/suparace@v[\d.]+/g);
+    assert.deepEqual([...new Set(pins)], [`suparace@v${version}`]);
+  } finally { process.chdir(cwd); }
+});
+
 test('missing env is a config error naming the variable', async () => {
   const d = join(tmp(), 'suparace'); init(d, quiet);
   await assert.rejects(run([d], {}, quiet), /SUPABASE_URL/);

@@ -1,13 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-23)
+
+- `suparace init` now writes the declared form: `suparace/spend.race.mjs` carries three promises (`balance_ge_0`,
+  `no_overspend`, `balance_matches`), the same race as `examples/spend-declared.race.mjs`. `init --ci` pins the
+  workflow to the `v0.4.0` tag, the first tag whose action understands a promise list. A workflow pinned to `v0.3.0`
+  keeps working with closure-form race files; move the pin to `v0.4.0` before using a list.
+- The JSON report's `suparace` field says `0.4.0`.
+- Checked before the tag, from the packed 0.4.0 tarball in an empty folder against a throwaway local stack (Postgres
+  17.6 and PostgREST 12.2.12 in Podman, 2026-12-23): `init --ci`, apply `quickstart.sql`, then 3 passes of N=50 burst,
+  3 runs each. `spend:naive` flagged 9 of 9 runs (50 told yes on 25 credits, `no_overspend` and `balance_matches`
+  printed with their promises, exit 1); `spend:atomic` flagged 0 of 9 (25 successes each, exit 0). Not measured:
+  other N, a hosted project.
 
 - Declared invariants: `invariants` may be a list of `{ name, kind: 'state' | 'agreement', promise, check, sql? }`
   beside the closure form, which is unchanged. A failed check prints its promise; reports carry `promises`;
   new `suparace promises [files|dirs] [--race a,b] [--json]` lists them with no database. `defineRace` validates the
   list. New exports `promisesOf`, types `Invariant`, `InvariantKind`, `Promised`. Example
-  `examples/spend-declared.race.mjs` (loads in tests; run against a local Podman stack 2026-12-23: naive flagged 9/9, atomic 0/9, N=50). `suparace init` still writes the
-  closure form, because the workflow it writes pins the `v0.3.0` action, which does not know the list form.
+  `examples/spend-declared.race.mjs` (loads in tests; run against a local Podman stack 2026-12-23: naive flagged 9/9, atomic 0/9, N=50).
 - The built-in races (claim, spend, spend-ledger, transfer, webhook, crash, and the RLS spend and claim races) now
   declare their invariants as promises (same check names, same checks). Compared on a local Podman stack, old code
   against new at N=50 (burst x3: claim, spend, spend-ledger, webhook, transfer; drain x2: crash): every race has the
@@ -16,7 +26,9 @@
   in Podman, 2026-12-23), old code against new, 3 passes of N=50 burst x3 runs each: all 36 race x role cells have the
   same flagged-run count (72 of 324 runs on each side, all in the 8 cells that expect a violation), the same expect
   result and the same failing check names; every cell matched its expected outcome.
-- Tests: 30.
+- Tests: 31.
+## Changes between the 0.3.0 entry and the `v0.3.0` tag (2026-11-07)
+
 - `suparace init --ci` also writes `.github/workflows/suparace.yml` (template `templates/suparace.yml`, replaces
   `examples/suparace-ci.yml`): one job, action pinned to the `v0.3.0` tag; the throwaway-project job is a comment.
 - Action: `mailpit` added to the default `exclude-services` (fewer images to pull; gotrue stays for the RLS races).

@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: phillipabell/suparace@v0.3.0   # a release tag, so a later change to main cannot change your CI
+      - uses: phillipabell/suparace@v0.4.0   # a release tag, so a later change to main cannot change your CI
         with:
           target: local
           sql: suparace/quickstart.sql          # your schema + the functions under test
@@ -28,7 +28,7 @@ jobs:
   #   runs-on: ubuntu-latest
   #   steps:
   #     - uses: actions/checkout@v4
-  #     - uses: phillipabell/suparace@v0.3.0
+  #     - uses: phillipabell/suparace@v0.4.0
   #       with:
   #         target: project
   #         supabase-url: ${{ secrets.SUPARACE_URL }}

@@ -1,6 +1,6 @@
 {
   "name": "suparace",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Race tests for supabase-js read-then-write bugs, and the atomic Postgres fixes that stop them",
   "type": "module",
   "bin": {

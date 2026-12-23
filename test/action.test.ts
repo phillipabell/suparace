@@ -11,7 +11,7 @@ import { summary } from '../action/summary.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
-const report = (pass: boolean) => ({ suparace: '0.3.0', pass, reports: [{
+const report = (pass: boolean) => ({ suparace: '0.4.0', pass, reports: [{
   race: 'spend:naive', expect: 'clean', mode: 'burst', n: 50, runs: 3, flagged_runs: pass ? 0 : 3, pass,
   rows: [{ successes: pass ? 25 : 50, invariants: { no_overspend: pass } }] }] });
 

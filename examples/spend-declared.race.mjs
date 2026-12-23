@@ -1,5 +1,5 @@
 // SupaRace example: the quickstart spend race with its invariants declared as data.
-// Same schema and same actors as `suparace init` writes (suparace/quickstart.sql); only `invariants` differs.
+// Since v0.4.0 `suparace init` writes this same race (suparace/quickstart.sql is its schema).
 //
 // Each invariant is written once: a name, a kind, the promise in one sentence, and the check.
 //   kind 'state'      a predicate over the final database rows only

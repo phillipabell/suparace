@@ -203,7 +203,7 @@ export async function runRace(race: Race, opts: RunOptions): Promise<Report> {
   }
   const flagged = rows.filter((x) => x.flagged).length;
   const promises = promisesOf(race);
-  return { suparace: '0.3.0', race: race.name, expect: race.expect ?? 'clean', mode, n: opts.n, runs, score, rows,
+  return { suparace: '0.4.0', race: race.name, expect: race.expect ?? 'clean', mode, n: opts.n, runs, score, rows,
     flagged_runs: flagged, pass: rows.every((x) => x.pass), ...(promises.length ? { promises } : {}) };
 }
 
