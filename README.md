@@ -314,6 +314,12 @@ Raw rows: `results/transfer-burst-2026-10-22.jsonl` (+ `.json` report). Self-hos
 | unordered@20 | 81.0 / 19.0 | 0 | 0 | 0 | **16.6** (14-18) | 7,818 | 5,129 / 7,773 | flagged 5/5 (control) |
 | ordered@20 | 82.4 / 17.6 | 0 | 0 | 0 | 0 | 1,026 | 488 / 951 | 0/5, PASS |
 
+The `unordered` control is probabilistic: a run is flagged only when two opposite transfers actually overlap and
+Postgres counts a deadlock. At N=100 every run in the table had at least 5. At N=50 (burst, 3 runs, local Podman stack,
+Postgres 17.6 + PostgREST 12.2.12, 2026-12-23) it was flagged in 2 of 3 runs, both before and after the
+declared-promises change, so the known-bad control itself reported FAIL there. When you rely on it as a control, use
+N=100 as in the table (N=50 is too few). Not measured: the flag rate at other N, or `unordered@20` at N=50.
+
 Lowest balance seen: 0 for the locking methods, 3 for naive. Cross-check of the deadlock count: Postgres's counter moved
 by 132 over the whole batch (read again 12 s after the last run), equal to the sum of the per-run counts.
 
